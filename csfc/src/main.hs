@@ -199,20 +199,23 @@ mapLeft f (Left a) = Left $ f a
 mapLeft _ (Right b) = Right b
 
 lex :: String -> Either String [Token]
-lex cs =
-    mapLeft
-        ( \(i, e) ->
-            let newline = "\n" ++ replicate i ' '
-             in cs
-                    ++ newline
-                    ++ "^"
-                    ++ newline
-                    ++ "|"
-                    ++ newline
-                    ++ "lexer error here: "
-                    ++ e
-        )
-        $ lex' cs
+lex cs = do
+    ts <-
+        mapLeft
+            ( \(i, e) ->
+                let newline = "\n" ++ replicate i ' '
+                 in cs
+                        ++ newline
+                        ++ "^"
+                        ++ newline
+                        ++ "|"
+                        ++ newline
+                        ++ "lexer error here: "
+                        ++ e
+            )
+            $ lex' cs
+    -- applyNegative wont work if the first token is a Sub
+    pure $ drop 1 $ applyNegative (Operator Add : ts)
 
 lex' :: String -> Either (Int, String) [Token]
 lex' [] = Right []
@@ -228,7 +231,7 @@ lex' cs = do
                     <||> parseLiteral
                 )
     ops <- mapLeft (mapFst (+ (length cs - length remaining))) $ lex' remaining
-    pure . applyNegative $ (op : ops)
+    pure (op : ops)
 
 applyNegative :: [Token] -> [Token]
 applyNegative (Operator a : Operator Sub : Literal c : ts)
@@ -240,30 +243,40 @@ maybeToEither :: a -> Maybe b -> Either a b
 maybeToEither _ (Just x) = Right x
 maybeToEither e (Nothing) = Left e
 
+displayParseError ts i =
+    let tokenString = showTokens ts
+        indent =
+            (if i == 0 then id else (' ' :))
+                (const ' ' <$> showTokens (take (i) ts))
+     in tokenString
+            ++ "\n"
+            ++ indent
+            ++ "|\n"
+            ++ indent
+            ++ "infix binary operator has too few args"
+
 -- all operators should have 2 operands
 infixSanityCheck :: [Token] -> Either String [Token]
+infixSanityCheck [] = Right []
+-- check first and last tokens are not infix ops
+infixSanityCheck ts@(Operator op : _)
+    | op `elem` infixOps = Left $ displayParseError ts 0
 infixSanityCheck ts
-    | length ts >= 3 =
+    | last ts `elem` (Operator <$> infixOps) = Left $ displayParseError ts ((length ts) - 1)
+-- check all other infix ops are valid
+infixSanityCheck ts
+    | length ts >= 3 = do
         let infixValidities = fmap isValidInfix $ zip3 ts (drop 1 ts) (drop 2 ts)
             validPositions = zip [1 ..] infixValidities
             firstInvalidPosition = listToMaybe $ filter (not . snd) validPositions
          in case firstInvalidPosition of
-                Just (i, _) ->
-                    let tokenString = showTokens ts
-                        indent = ' ' : (const ' ' <$> showTokens (take (i) ts))
-                     in Left $
-                            tokenString
-                                ++ "\n"
-                                ++ indent
-                                ++ "|\n"
-                                ++ indent
-                                ++ "infix binary operator has too few args"
+                Just (i, _) -> Left $ displayParseError ts i
                 Nothing -> Right ts
     | otherwise = Right ts
 
 isValidInfix :: (Token, Token, Token) -> Bool
 isValidInfix (l, Operator op, r)
-    | op `elem` infixOps && op /= Sub =
+    | op `elem` infixOps =
         (l == Operator RightBracket || isLiteral l || l `elem` (Operator <$> postfixOps))
             && (r == Operator LeftBracket || isLiteral r || r `elem` (Operator <$> prefixOps))
 isValidInfix _ = True
@@ -306,6 +319,10 @@ instance Ord Operator where
 
 showTokens :: [Token] -> String
 showTokens = unwords . (fmap showToken)
+
+-- >>> showTokens [Literal 1, Operator Add]
+-- "1.0 +"
+
 showToken (Literal x) = show x
 showToken (Operator x) = (\(Just a) -> a) $ lookup x operatorMap
 
