@@ -193,7 +193,7 @@ mapLeft _ (Right b) = Right b
 lex :: String -> Either String [Token]
 lex cs =
     mapLeft
-        ( \i ->
+        ( \(i, e) ->
             let newline = "\n" ++ replicate i ' '
              in cs
                     ++ newline
@@ -201,24 +201,25 @@ lex cs =
                     ++ newline
                     ++ "|"
                     ++ newline
-                    ++ "lexer error here"
+                    ++ "lexer error here: "
+                    ++ e
         )
         $ lex' cs
 
-lex' :: String -> Either Int [Token]
+lex' :: String -> Either (Int, String) [Token]
 lex' [] = Right []
 lex' (c : cs)
-    | c `elem` " \n\r\t" = mapLeft (+ 1) $ lex' cs
+    | c `elem` " \n\r\t" = mapLeft (mapFst (+ 1)) $ lex' cs
 lex' cs = do
     (op, remaining) <-
-        mapLeft (const 0) $
+        mapLeft (0,) $
             parseInput
                 cs
                 ( parseConstant
                     <||> parseOperator
                     <||> parseLiteral
                 )
-    ops <- mapLeft (+ (length cs - length remaining)) $ lex' remaining
+    ops <- mapLeft (mapFst (+ (length cs - length remaining))) $ lex' remaining
     pure . applyNegative $ (op : ops)
 
 applyNegative :: [Token] -> [Token]
@@ -289,6 +290,9 @@ sMapStack f s = s{stack = f (stack s)}
 sMapOutput :: ([Token] -> [Token]) -> ShuntState -> ShuntState
 sMapOutput f s = s{output = f (output s)}
 
+sMap :: ([Operator] -> [Operator]) -> ([Token] -> [Token]) -> ShuntState -> ShuntState
+sMap a b = (sMapStack a) . (sMapOutput b)
+
 shuntToken :: Token -> ShuntState -> Either String ShuntState
 shuntToken (Operator LeftBracket) s = Right . sMapStack (LeftBracket :) $ s
 shuntToken (Operator RightBracket) s = do
@@ -296,33 +300,11 @@ shuntToken (Operator RightBracket) s = do
         maybeToEither
             "missing opening bracket"
             (splitOnce LeftBracket (stack s))
-    pure . (sMapStack $ const newStack) . (sMapOutput (++ (Operator <$> newOutput))) $ s
+    pure . sMap (const newStack) (++ (Operator <$> newOutput)) $ s
 shuntToken (Operator op) s = do
     let (opsToPush, newStack) = takeWhile (>= op) (stack s)
-    pure . (sMapStack $ const (op : newStack)) . (sMapOutput (++ (Operator <$> opsToPush))) $ s
+    pure . sMap (const $ op : newStack) (++ (Operator <$> opsToPush)) $ s
 shuntToken (Literal value) s = Right $ sMapOutput (++ [Literal value]) s
-
--- shunting yard algorithm to convert infix into postfix
---              stack      input      output
--- shuntHelper :: [Token] -> [Token] -> [Token] -> Either String [Token]
--- shuntHelper stack [] output = Right $ output ++ stack
--- shuntHelper stack ((Operator LeftBracket) : ts) output = shuntHelper ((Operator LeftBracket) : stack) ts output
--- shuntHelper stack ((Operator RightBracket) : ts) output = do
---     -- pop elements off the stack untill we find a matching opening bracket
---     (l, r) <- maybeToEither ("missing opening bracket: stack is " ++ show stack ++ " output is " ++ show output) (splitOnce (Operator LeftBracket) stack)
---     shuntHelper r ts (output ++ l)
--- -- pop stack onto output once we run out of input tokens
--- -- shuntHelper stack (Operator op : ts) output
--- -- \| op `elem` postfixOps = shuntHelper stack ts (output ++ [Operator op])
--- -- \| otherwise = shuntHelper stack ts (output ++ [Operator op])
--- shuntHelper stack ((Operator op) : ts) output = result
---   where
---     -- pop elements off the stack untill we find an operator with a lower binding power
---     (opsToPush, newStack) = takeWhile (>= Operator op) stack
---     newOutput = output ++ opsToPush
---     result = shuntHelper ((Operator op) : newStack) ts newOutput
--- -- literals go straight to the output
--- shuntHelper stack ((Literal value) : ts) output = shuntHelper (stack) ts $ output ++ [Literal value]
 
 -- >>> takeWhile (< 5) [1..10]
 -- ([1,2,3,4],[5,6,7,8,9,10])
