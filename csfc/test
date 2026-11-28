@@ -67,6 +67,7 @@ assert_output '0!' 1
 assert_output 'sin 0' 0
 assert_output 'cos 0' 1
 assert_output '1 + sin 0' 1
+assert_output '-11 -12' -23
 assert_output '5 * cos 0' 5
 assert_output '5 * sin pi' 0
 assert_output '5 * cos (2 *pi)' 5
