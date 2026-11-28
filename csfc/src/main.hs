@@ -133,6 +133,14 @@ binaryOps =
     , Pow
     ]
 
+infixOps =
+    [ Add
+    , Sub
+    , Div
+    , Mult
+    , Pow
+    ]
+
 flipTuples :: [(a, b)] -> [(b, a)]
 flipTuples = fmap (uncurry $ flip (,))
 
@@ -162,7 +170,7 @@ calculateThenPrint expr = case calculate expr of
     Left e -> hPutStrLn stderr e >> exitFailure
 
 calculate :: String -> Either String Double
-calculate expr = lex expr >>= shunt >>= eval
+calculate expr = lex expr >>= infixSanityCheck >>= shunt >>= eval
 
 parseConstant :: Parser Token
 parseConstant = fmap Literal $ Parser $ \case
@@ -231,6 +239,44 @@ applyNegative [] = []
 maybeToEither :: a -> Maybe b -> Either a b
 maybeToEither _ (Just x) = Right x
 maybeToEither e (Nothing) = Left e
+
+-- all operators should have 2 operands
+infixSanityCheck :: [Token] -> Either String [Token]
+infixSanityCheck ts
+    | length ts >= 3 =
+        let infixValidities = fmap isValidInfix $ zip3 ts (drop 1 ts) (drop 2 ts)
+            validPositions = zip [1 ..] infixValidities
+            firstInvalidPosition = listToMaybe $ filter (not . snd) validPositions
+         in case firstInvalidPosition of
+                Just (i, _) ->
+                    let tokenString = showTokens ts
+                        indent = ' ' : (const ' ' <$> showTokens (take (i) ts))
+                     in Left $
+                            tokenString
+                                ++ "\n"
+                                ++ indent
+                                ++ "|\n"
+                                ++ indent
+                                ++ "infix binary operator has too few args"
+                Nothing -> Right ts
+    | otherwise = Right ts
+
+isValidInfix :: (Token, Token, Token) -> Bool
+isValidInfix (l, Operator op, r)
+    | op `elem` infixOps && op /= Sub =
+        (l == Operator RightBracket || isLiteral l || l `elem` (Operator <$> postfixOps))
+            && (r == Operator LeftBracket || isLiteral r || r `elem` (Operator <$> prefixOps))
+isValidInfix _ = True
+
+-- >>> infixSanityCheck [Operator RightBracket,Operator Add,Operator LeftBracket,Operator Add,Literal 1]
+-- Left "infix binary operator 3 only given one argument"
+--
+-- >>> isValidInfix (Operator Add,Operator LeftBracket,Operator Add)
+-- True
+
+isLiteral :: Token -> Bool
+isLiteral (Literal _) = True
+isLiteral _ = False
 
 operatorBindingPower :: Operator -> Int
 operatorBindingPower Add = 1
