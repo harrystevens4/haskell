@@ -157,11 +157,25 @@ greedyMatch _ [] = (False, "")
 -- >>> greedyMatch "abc" "aabcdef"
 -- (False,"abcdef")
 
+sequenceIO :: [IO ()] -> IO ()
+sequenceIO [] = pure ()
+sequenceIO (x : xs) = x >> sequenceIO xs
+
+-- sequenceIO = foldr (\x acc -> acc >> x) (pure ())
+
 main = do
     args <- SysEnv.getArgs
     case args of
         [arg1] -> calculateThenPrint arg1
-        [] -> getContents >>= calculateThenPrint
+        [] ->
+            sequenceIO $
+                repeat
+                    ( do
+                        line <- getLine
+                        case calculate line of
+                            Right result -> print result
+                            Left e -> putStrLn e
+                    )
         _ -> putStrLn "Usage: csfc \"expression\""
 
 calculateThenPrint :: String -> IO ()
