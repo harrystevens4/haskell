@@ -6,7 +6,6 @@
 module Http where
 
 import Control.Monad
-import Control.Monad.IO.Class
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as C
 import Data.Char
@@ -31,6 +30,7 @@ data HttpResponse = HttpResponse
     , responseHeaders :: [HttpHeader]
     , responseBody :: BS.ByteString
     }
+    deriving (Show)
 
 data HttpMethod
     = Get
@@ -63,7 +63,9 @@ serveConnection f (socket, _) = do
     case request of
         Left e -> putStrLn e
         Right request' -> do
+            print request'
             response <- f request'
+            print response
             sendResponse socket response
     closeSock socket
 
@@ -95,9 +97,16 @@ sendHeaders socket headers = do
 
 sendResponse :: Socket -> HttpResponse -> IO ()
 sendResponse socket response = do
-    let headers = ("content-length", "0") : responseHeaders response
-    send socket $ fromString . unwords $ ["HTTP/1.0", show . responseCode $ response, "unknown"]
+    let body = responseBody response
+    let headers = ("content-length", show . BS.length $ body) : responseHeaders response
+    send socket
+        $ (<> "\r\n")
+            . fromString
+            . unwords
+        $ ["HTTP/1.0", show . responseCode $ response, "unknown"]
     sendHeaders socket headers
+    send socket "\r\n"
+    send socket body
 
 -- sendBody socket $ responseBody response
 
