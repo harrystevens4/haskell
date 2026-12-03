@@ -22,7 +22,7 @@ foreign import ccall "string.h strerror" libcStrerror :: CInt -> IO CString
 main :: IO ()
 main = do
     chroot "."
-    serveHttp HostAny "8000" serveRequest
+    serveHttp HostAny "80" serveRequest
 
 chroot :: FilePath -> IO ()
 chroot path = do
