@@ -80,8 +80,10 @@ recvLine socket = fmap (C.unpack . BS.pack) <$> recvLine' [] socket
 recvLine' :: [Word8] -> Socket -> IO (Maybe [Word8])
 recvLine' line socket = case unsnoc line of
     -- 10 == \n    13 == \r
-    Just (_, 10) -> pure . Just $ filter (/= 13) $
-        take (length line - 1) line
+    Just (_, 10) ->
+        pure . Just $
+            filter (/= 13) $
+                take (length line - 1) line
     _ -> do
         maybeByte <- recvByte socket
         case maybeByte of
@@ -99,7 +101,7 @@ sendHeaders socket headers = do
 sendResponse :: Socket -> HttpResponse -> IO ()
 sendResponse socket response = do
     let body = responseBody response
-    let headers = ("content-length", show . BS.length $ body) : responseHeaders response
+    let headers = ("Content-Length", show . BS.length $ body) : responseHeaders response
     let code = responseCode response
     send socket
         $ (<> "\r\n")
