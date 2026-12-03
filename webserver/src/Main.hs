@@ -36,13 +36,23 @@ serveRequest HttpRequest{path} = do
     pathExists <- fileExist path
     if pathExists
         then do
-            contents <- BS.readFile path
-            pure
-                HttpResponse
-                    { responseCode = 200
-                    , responseHeaders = []
-                    , responseBody = contents
-                    }
+            isFile <- isRegularFile <$> getFileStatus path
+            if isFile
+                then do
+                    contents <- BS.readFile path
+                    pure
+                        HttpResponse
+                            { responseCode = 200
+                            , responseHeaders = []
+                            , responseBody = contents
+                            }
+                else
+                    pure
+                        HttpResponse
+                            { responseCode = 308
+                            , responseHeaders = [("Location", path ++ "index.html")]
+                            , responseBody = "Path is a directory"
+                            }
         else
             pure
                 HttpResponse
