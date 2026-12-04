@@ -5,6 +5,7 @@ import Foreign.C.String
 import Foreign.C.Types
 import Foreign.Marshal.Alloc
 import Foreign.Ptr
+
 foreign import ccall "unistd.h chroot" libc_chroot :: CString -> IO CInt
 foreign import ccall "string.h strerror" libc_strerror :: CInt -> IO CString
 foreign import ccall "strftime" libc_strftime :: CString -> CSize -> CString -> Ptr () -> IO ()
@@ -20,12 +21,10 @@ chroot path = do
 
 strftime :: String -> IO String
 strftime fmt = do
-    timePtr <- malloc
-    _ <- libc_time timePtr
-    tm <- libc_localtime timePtr
-    outputBuffer <- mallocBytes 1024
-    withCString fmt $ \f -> libc_strftime outputBuffer 1024 f tm
-    outputStr <- peekCString outputBuffer
-    free outputBuffer
-    free timePtr
-    pure outputStr
+    allocaBytes 1024 (\outputBuffer ->
+        alloca (\timePtr -> do
+            _ <- libc_time timePtr
+            tm <- libc_localtime timePtr
+            withCString fmt $ \f -> libc_strftime outputBuffer 1024 f tm
+            peekCString outputBuffer
+            ))
