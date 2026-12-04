@@ -59,13 +59,21 @@ serveConnection ::
     (Socket, SockAddr) ->
     IO ()
 serveConnection f (socket, _) = do
-    request <- parseRequest socket
+    request <- recvRequest socket
     case request of
         Left e -> putStrLn e
         Right request' -> do
-            print request'
+            putStrLn $
+                "> "
+                    ++ (show . method) request'
+                    ++ " "
+                    ++ path request'
             response <- f request'
-            print response
+            putStrLn $
+                "< "
+                    ++ (show . responseCode) response
+                    ++ " "
+                    ++ lookupStatus (responseCode response)
             sendResponse socket response
     closeSock socket
 
@@ -112,7 +120,34 @@ sendResponse socket response = do
     send socket "\r\n"
     send socket body
 
+hexDigits :: String
+hexDigits = "0123456789abcdef"
+
+(.>) :: (a -> b) -> (b -> c) -> (a -> c)
+(.>) = flip (.)
+
+parseHex :: String -> Int
+parseHex =
+    takeWhile (`elem` hexDigits)
+        .> fmap (\d -> findIndex (== d) hexDigits)
+        .> (>>= \case Just i -> [i]; _ -> [])
+        .> reverse
+        .> zip [16 ^ x | x <- [0 :: Int ..]]
+        .> foldr (\(placeVal, digit) acc -> acc + placeVal * digit) 0
+
+-- >>> parseHex "2b3"
+-- 691
+
 -- sendBody socket $ responseBody response
+recvChunked :: Socket -> IO BS.ByteString
+recvChunked socket = do
+    maybeChunkSize <- fmap parseHex <$> recvLine socket
+    case maybeChunkSize of
+        Just i | i > 0 -> do
+            p <- BS.append . (fromMaybe BS.empty) <$> recv socket i <*> recvChunked socket
+            _ <- recvLine socket
+            pure p
+        _ -> pure BS.empty
 
 parseMethod :: String -> Maybe HttpMethod
 parseMethod method' = find (\x -> fmap toUpper (show x) == fmap toUpper method') $ enumFrom Get
@@ -122,9 +157,9 @@ parseMethodLine s = case words s of
     [method', path', _] -> (,path') <$> parseMethod method'
     _ -> Nothing
 
-parseHeader :: String -> Maybe HttpHeader
-parseHeader (span (/= ':') -> (_, [])) = Nothing
-parseHeader (span (/= ':') -> (a, b)) = Just (a, b)
+recvHeader :: String -> Maybe HttpHeader
+recvHeader (span (/= ':') -> (_, [])) = Nothing
+recvHeader (span (/= ':') -> (a, b)) = Just (a, dropWhile (\x -> x == ' ' || x == ':') b)
 
 recvUntilEmptyLn :: Socket -> IO [String]
 recvUntilEmptyLn socket = do
@@ -134,23 +169,26 @@ recvUntilEmptyLn socket = do
         Nothing -> pure []
         Just line' -> (line' :) <$> recvUntilEmptyLn socket
 
-parseRequest :: Socket -> IO (Either String HttpRequest)
-parseRequest socket = do
+recvRequest :: Socket -> IO (Either String HttpRequest)
+recvRequest socket = do
     methodLine <- recvLine socket
     headerLines <- recvUntilEmptyLn socket
+    let headers' = recvHeader <$> headerLines >>= \case Just x -> [x]; Nothing -> []
     let method' = join $ parseMethodLine <$> methodLine
-    pure $ do
-        (method'', path') <- case method' of
-            Nothing -> Left "failed to parse method"
-            Just x -> Right x
-        let headers' = parseHeader <$> headerLines >>= \case Just x -> [x]; Nothing -> []
-        pure $
-            HttpRequest
-                { method = method''
-                , path = path'
-                , requestHeaders = headers'
-                , requestBody = BS.empty
-                }
+    case method' of
+        Nothing -> pure . Left $ "failed to parse method"
+        Just (method'', path') -> do
+            content <-
+                if any (\(k, v) -> (toLower <$> k) == "transfer-encoding" && (toLower <$> v) == "chunked") headers'
+                    then recvChunked socket
+                    else pure BS.empty
+            pure . Right $
+                HttpRequest
+                    { method = method''
+                    , path = path'
+                    , requestHeaders = headers'
+                    , requestBody = content
+                    }
 
 lookupStatus :: Int -> String
 lookupStatus status = case find ((== status) . fst) statusCodeMap of
