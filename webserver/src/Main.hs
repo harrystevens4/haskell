@@ -8,28 +8,17 @@
 module Main (main) where
 
 import Data.ByteString as BS
-import HttpConstants
-import Foreign.C.Error
-import Foreign.C.String
-import Foreign.C.Types
 import Http
+import HttpConstants
+import Libc
 import Network.Simple.TCP
 import System.Posix.Files
 
-foreign import ccall "unistd.h chroot" libcChroot :: CString -> IO CInt
-foreign import ccall "string.h strerror" libcStrerror :: CInt -> IO CString
-
 main :: IO ()
 main = do
+    strftime "[%H:%M:%S] starting" >>= putStrLn
     chroot "."
     serveHttp HostAny "80" serveRequest
-
-chroot :: FilePath -> IO ()
-chroot path = do
-    status <- withCAString path libcChroot
-    Errno errno <- getErrno
-    errorMsg <- libcStrerror errno >>= peekCString
-    if status /= 0 then error $ "chroot failed: " ++ errorMsg else pure ()
 
 serveRequest :: HttpRequest -> IO HttpResponse
 serveRequest (GetRequest r) = do

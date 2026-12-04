@@ -15,6 +15,7 @@ import Data.Maybe
 import Data.String
 import Data.Word
 import HttpConstants
+import Libc
 import Network.Simple.TCP
 
 data HttpRequest = HttpRequest
@@ -68,14 +69,17 @@ serveConnection f (socket, _) = do
     case request of
         Left e -> putStrLn e
         Right request' -> do
+            time <- strftime "[%H:%M:%S]"
             putStrLn $
-                " > "
+                time
+                    ++ " > "
                     ++ (fmap toUpper . show . method) request'
                     ++ " "
                     ++ path request'
             response <- f request'
             putStrLn $
-                " < "
+                time
+                    ++ " < "
                     ++ (show . responseCode) response
                     ++ " "
                     ++ lookupStatus (responseCode response)
