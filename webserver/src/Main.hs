@@ -8,7 +8,7 @@
 module Main (main) where
 
 import Data.ByteString as BS
-import Foreign
+import HttpConstants
 import Foreign.C.Error
 import Foreign.C.String
 import Foreign.C.Types
@@ -32,31 +32,39 @@ chroot path = do
     if status /= 0 then error $ "chroot failed: " ++ errorMsg else pure ()
 
 serveRequest :: HttpRequest -> IO HttpResponse
-serveRequest HttpRequest{path} = do
-    pathExists <- fileExist path
+serveRequest (GetRequest r) = do
+    let path' = path r
+    pathExists <- fileExist path'
     if pathExists
         then do
-            isFile <- isRegularFile <$> getFileStatus path
+            isFile <- isRegularFile <$> getFileStatus path'
             if isFile
                 then do
-                    contents <- BS.readFile path
+                    contents <- BS.readFile path'
                     pure
                         HttpResponse
-                            { responseCode = 200
+                            { responseCode = statusOK
                             , responseHeaders = []
                             , responseBody = contents
                             }
                 else
                     pure
                         HttpResponse
-                            { responseCode = 308
-                            , responseHeaders = [("Location", path ++ "index.html")]
+                            { responseCode = statusPermanentRedirect
+                            , responseHeaders = [("Location", path' ++ "index.html")]
                             , responseBody = "Path is a directory"
                             }
         else
             pure
                 HttpResponse
-                    { responseCode = 404
+                    { responseCode = statusNotFound
                     , responseHeaders = []
                     , responseBody = BS.empty
                     }
+serveRequest _ =
+    pure
+        HttpResponse
+            { responseCode = statusMethodNotAllowed
+            , responseHeaders = []
+            , responseBody = BS.empty
+            }
