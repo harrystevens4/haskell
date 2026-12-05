@@ -51,11 +51,22 @@ data HttpMethod
 pattern GetRequest :: HttpRequest -> HttpRequest
 pattern GetRequest r <- r@HttpRequest{method = Get}
 
+pattern GetPath :: String -> HttpRequest -> HttpRequest
+pattern GetPath p r <- r@(HttpRequest Get p _ _)
+
 -- >>> :t serve
 -- serve
 --   :: MonadIO m =>
 --      HostPreference
 --      -> ServiceName -> ((Socket, SockAddr) -> IO ()) -> m a
+--
+httpResponseOK :: BS.ByteString -> HttpResponse
+httpResponseOK contents =
+    HttpResponse
+        { responseCode = statusOK
+        , responseHeaders = []
+        , responseBody = contents
+        }
 
 serveHttp :: HostPreference -> ServiceName -> (HttpRequest -> IO HttpResponse) -> IO ()
 serveHttp host service f = serve host service (serveConnection f)
