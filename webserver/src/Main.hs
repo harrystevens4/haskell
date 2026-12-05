@@ -9,15 +9,15 @@
 
 module Main (main) where
 
-import Data.ByteString as BS hiding (foldr)
+import Data.ByteString as BS hiding (foldr, sort)
 import Data.ByteString.Char8 as C (pack)
+import Data.List
 import Files
 import Http
 import HttpConstants
 import Libc
 import Network.Simple.TCP
 import System.Posix.Directory
-import System.Posix.Files
 import Text.Regex.TDFA
 
 main :: IO ()
@@ -28,7 +28,7 @@ main = do
 
 serveRequest :: HttpRequest -> IO HttpResponse
 serveRequest r@(GetRequest p)
-    | reMatch "^/src/.*" p = directoryListing r
+    | reMatch ".*" p = directoryListing r
 serveRequest r@(GetRequest _) = serveFiles r
 serveRequest _ =
     pure
@@ -57,15 +57,18 @@ serveRequest _ =
 listDir :: FilePath -> IO [String]
 listDir p = do
     d <- openDirStream p
-    files <- listDir' d
+    files <- listDir' p d
     closeDirStream d
     pure files
 
-listDir' :: DirStream -> IO [String]
-listDir' d = do
+listDir' :: FilePath -> DirStream -> IO [String]
+listDir' basePath d = do
     x <- readDirStreamMaybe d
     case x of
-        Just path -> (path :) <$> listDir' d
+        Just path -> do
+            fileType <- classifyPath $ basePath ++ path
+            let suffix = if fileType == Directory then "/" else ""
+            ((path ++ suffix) :) <$> listDir' basePath d
         Nothing -> pure []
 
 directoryListing :: HttpRequest -> IO HttpResponse
@@ -75,7 +78,7 @@ directoryListing r@HttpRequest{path = p} = do
         RegularFile -> serveFiles r
         Directory -> do
             files <- listDir p
-            let listings = files >>= \x -> "<li><a href=\"" ++ x ++ "\">" ++ x ++ "</a></li>"
+            let listings = sort files >>= \x -> "<li><a href=\"" ++ x ++ "\">" ++ x ++ "</a></li>"
             pure
                 . httpResponseOK
                 . C.pack
