@@ -48,11 +48,8 @@ data HttpMethod
     | Head
     deriving (Show, Eq, Enum)
 
-pattern GetRequest :: HttpRequest -> HttpRequest
-pattern GetRequest r <- r@HttpRequest{method = Get}
-
-pattern GetPath :: String -> HttpRequest -> HttpRequest
-pattern GetPath p r <- r@(HttpRequest Get p _ _)
+pattern GetRequest :: String -> HttpRequest
+pattern GetRequest p <- HttpRequest{method = Get, path = p}
 
 -- >>> :t serve
 -- serve
@@ -109,9 +106,9 @@ recvLine' :: [Word8] -> Socket -> IO (Maybe [Word8])
 recvLine' line socket = case unsnoc line of
     -- 10 == \n    13 == \r
     Just (_, 10) ->
-        pure . Just $
-            filter (/= 13) $
-                take (length line - 1) line
+        pure . Just
+            $ filter (/= 13)
+            $ take (length line - 1) line
     _ -> do
         maybeByte <- recvByte socket
         case maybeByte of
