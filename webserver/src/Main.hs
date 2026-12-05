@@ -11,6 +11,7 @@ module Main (main) where
 
 import Data.ByteString as BS hiding (foldr)
 import Data.ByteString.Char8 as C (pack)
+import Files
 import Http
 import HttpConstants
 import Libc
@@ -69,63 +70,67 @@ listDir' d = do
 
 directoryListing :: HttpRequest -> IO HttpResponse
 directoryListing r@HttpRequest{path = p} = do
-    pathExists <- fileExist p
-    if pathExists
-        then do
-            isFile <- isRegularFile <$> getFileStatus p
-            if isFile
-                then serveFiles r
-                else do
-                    files <- listDir p
-                    let listings = files >>= \x -> "<li><a href=\"" ++ x ++ "\">" ++ x ++ "</a></li>"
-                    pure
-                        . httpResponseOK
-                        . C.pack
-                        $ ""
-                            ++ "<head>"
-                            ++ "<title>directory listing</title>"
-                            ++ "</head>"
-                            ++ "<body>"
-                            ++ "<h1>"
-                            ++ "Directory listing for "
-                            ++ p
-                            ++ "</h1>"
-                            ++ "<ul>"
-                            ++ listings
-                            ++ "</ul>"
-                            ++ "</body>"
-        else
+    pathType <- classifyPath p
+    case pathType of
+        RegularFile -> serveFiles r
+        Directory -> do
+            files <- listDir p
+            let listings = files >>= \x -> "<li><a href=\"" ++ x ++ "\">" ++ x ++ "</a></li>"
+            pure
+                . httpResponseOK
+                . C.pack
+                $ ""
+                    ++ "<head>"
+                    ++ "<title>directory listing</title>"
+                    ++ "</head>"
+                    ++ "<body>"
+                    ++ "<h1>"
+                    ++ "Directory listing for "
+                    ++ p
+                    ++ "</h1>"
+                    ++ "<ul>"
+                    ++ listings
+                    ++ "</ul>"
+                    ++ "</body>"
+        NonExistent ->
             pure
                 HttpResponse
                     { responseCode = statusNotFound
                     , responseHeaders = []
                     , responseBody = BS.empty
                     }
+        Other ->
+            pure
+                HttpResponse
+                    { responseCode = statusUnsupportedMediaType
+                    , responseHeaders = []
+                    , responseBody = BS.empty
+                    }
 
 serveFiles :: HttpRequest -> IO HttpResponse
-serveFiles r = do
-    let path' = path r
-    pathExists <- fileExist path'
-    if pathExists
-        then do
-            isFile <- isRegularFile <$> getFileStatus path'
-            if isFile
-                then do
-                    contents <- BS.readFile path'
-                    pure
-                        HttpResponse
-                            { responseCode = statusOK
-                            , responseHeaders = []
-                            , responseBody = contents
-                            }
-                else
-                    pure
-                        HttpResponse
-                            { responseCode = statusPermanentRedirect
-                            , responseHeaders = [("Location", path' ++ "index.html")]
-                            , responseBody = "Path is a directory"
-                            }
-        else
+serveFiles HttpRequest{path = p} = do
+    pathType <- classifyPath p
+    indexExists <- (== RegularFile) <$> classifyPath (p ++ "index.html")
+    print indexExists
+    print pathType
+    case pathType of
+        RegularFile -> do
+            contents <- BS.readFile p
+            pure
+                HttpResponse
+                    { responseCode = statusOK
+                    , responseHeaders = []
+                    , responseBody = contents
+                    }
+        Directory
+            | indexExists ->
+                pure
+                    HttpResponse
+                        { responseCode = statusPermanentRedirect
+                        , responseHeaders = [("Location", p ++ "index.html")]
+                        , responseBody = "Path is a directory"
+                        }
+        _ ->
             pure
                 HttpResponse
                     { responseCode = statusNotFound
