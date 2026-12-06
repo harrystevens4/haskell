@@ -9,34 +9,73 @@
 
 module Main (main) where
 
-import Data.ByteString as BS hiding (foldr, sort)
+import qualified Data.ByteString as BS
 import Data.ByteString.Char8 as C (pack)
 import Data.List
+import qualified Data.Map as Map
+import Data.Maybe
 import Files
 import Http
 import HttpConstants
+import Ini
 import Libc
 import Network.Simple.TCP
 import System.Posix.Directory
+import Text.Read
 import Text.Regex.TDFA
 
 main :: IO ()
 main = do
+    configContents <- readFile "webserver.ini"
+    config <- case parseIni configContents of
+        Just c -> pure c
+        Nothing -> error "couldnt parse config"
     strftime "[%H:%M:%S] starting" >>= putStrLn
     chroot "."
-    serveHttp HostAny "80" serveRequest
+    serveHttp HostAny "80" (serveRequest config)
 
-serveRequest :: HttpRequest -> IO HttpResponse
-serveRequest r@(GetRequest p)
-    | reMatch ".*" p = directoryListing r
-serveRequest r@(GetRequest _) = serveFiles r
-serveRequest _ =
+serveRequest :: Ini -> HttpRequest -> IO HttpResponse
+serveRequest c r@(GetRequest p) = do
+    pathType <- classifyPath p
+    case pathType of
+        RegularFile | canServeFiles c p -> serveFiles r
+        Directory | pathHasDirListing c p -> directoryListing r
+        _ ->
+            pure
+                HttpResponse
+                    { responseCode = statusNotFound
+                    , responseHeaders = []
+                    , responseBody = BS.empty
+                    }
+serveRequest _ _ =
     pure
         HttpResponse
             { responseCode = statusMethodNotAllowed
             , responseHeaders = []
             , responseBody = BS.empty
             }
+
+canServeFiles :: Ini -> FilePath -> Bool
+canServeFiles (Ini sections) p = fromMaybe True $ do
+    matchingSectionKs <-
+        listToMaybe $ do
+            (n, ks) <- sections
+            if reMatch n p || n == "global"
+                then [ks]
+                else []
+    canServe <- Map.lookup "serveFiles" matchingSectionKs
+    readMaybe canServe
+
+pathHasDirListing :: Ini -> FilePath -> Bool
+pathHasDirListing (Ini sections) p = fromMaybe False $ do
+    matchingSectionKs <-
+        listToMaybe $ do
+            (n, ks) <- sections
+            if reMatch n p || n == "global"
+                then [ks]
+                else []
+    canServe <- Map.lookup "dirListing" matchingSectionKs
+    readMaybe canServe
 
 -- >>> reMatch "^/src/.*" "/src/"
 -- True
@@ -143,3 +182,6 @@ serveFiles HttpRequest{path = p} = do
 
 reMatch :: String -> String -> Bool
 reMatch r s = s =~ r
+
+-- >>> reMatch "^/files($|/.*$)" "/files/ksdfjkjdfas"
+-- True

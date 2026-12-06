@@ -21,3 +21,6 @@ classifyPath p = do
                 (_, True) -> pure Directory
                 _ -> pure Other
         else pure NonExistent
+
+-- >>> classifyPath "index.html"
+-- RegularFile

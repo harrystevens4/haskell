@@ -4,15 +4,15 @@ module Ini where
 
 import Data.Char
 import Data.List
+import qualified Data.Map as Map
 
 infixl 9 .>
 (.>) :: (a -> b) -> (b -> c) -> (a -> c)
 (.>) = flip (.)
 
-newtype Ini = Ini [(String, [(String, String)])] deriving (Show)
+newtype Ini = Ini [IniSection] deriving (Show)
 
-type IniSection = (String, [IniKeyValue])
-type IniKeyValue = (String, String)
+type IniSection = (String, Map.Map String String)
 
 trimWhitespace :: String -> String
 trimWhitespace = takeWhile (not . isSpace) . dropWhile (isSpace)
@@ -23,7 +23,7 @@ parseIni =
         .> map (takeWhile (/= '#'))
         .> map trimWhitespace
         .> filter (/= "")
-        .> foldr (\x acc -> acc >>= parseLine x) (Just [])
+        .> foldl (\acc x -> acc >>= parseLine x) (Just [])
         .> fmap Ini
 
 maybeLast :: [a] -> Maybe a
@@ -45,7 +45,7 @@ parseSectionHeader x = do
         _ -> Nothing
 
 splitOnce :: (a -> Bool) -> [a] -> Maybe ([a], [a])
-splitOnce p [] = Nothing
+splitOnce _ [] = Nothing
 splitOnce p (x : xs)
     | p x = Just ([], xs)
     | otherwise = (\(a, b) -> (x : a, b)) <$> splitOnce p xs
@@ -60,15 +60,18 @@ splitOnce p (x : xs)
 -- Nothing
 
 parseLine :: String -> [IniSection] -> Maybe [IniSection]
-parseLine line [] = parseLine line [("global", [])]
+parseLine line [] = parseLine line $ [("global", Map.empty)]
 parseLine line (s : ss) = case parseSectionHeader line of
-    Just header -> Just $ (header, []) : s : ss
+    Just header -> Just $ (header, Map.empty) : s : ss
     Nothing -> do
-        keyValue <- splitOnce (== '=') line
-        Just $ ((\(n, kvs) -> (n, keyValue : kvs)) s) : ss
+        (key, value) <- splitOnce (== '=') line
+        Just $ (Map.insert key value `mapSnd` s) : ss
+
+mapSnd :: (t -> b) -> (a, t) -> (a, b)
+mapSnd f (a, b) = (a, f b)
 
 -- >>> parseIni exampleIni
--- Just (Ini [("global",[("hideDotFiles","True[^/files(|/.*)$]dirListing=True")])])
+-- Just (Ini [("^/files(|/.*)$",[("dirListing","True")]),("global",[("hideDotFiles","True")])])
 
 exampleIni :: [Char]
 exampleIni =
