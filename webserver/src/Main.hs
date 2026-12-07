@@ -29,30 +29,46 @@ main = do
     config <- case parseIni configContents of
         Just c -> pure c
         Nothing -> error "couldnt parse config"
+    print config
     strftime "[%H:%M:%S] starting" >>= putStrLn
     chroot "."
     serveHttp HostAny "80" (serveRequest config)
 
 serveRequest :: Ini -> HttpRequest -> IO HttpResponse
-serveRequest c r@(GetRequest p) = do
+serveRequest c@(Ini sections) r@(GetRequest p) = do
     pathType <- classifyPath p
+    putStrLn $
+        "==> "
+            ++ show p
+            ++ " matched rule: "
+            ++ show
+                ( do
+                    (n, _) <- sections
+                    if reMatch n p || n == "global"
+                        then [n]
+                        else []
+                )
     case pathType of
         RegularFile | canServeFiles c p -> serveFiles r
         Directory | pathHasDirListing c p -> directoryListing r
+        Directory | canServeFiles c (p ++ "index.html") -> serveFiles r
         _ ->
             pure
                 HttpResponse
                     { responseCode = statusNotFound
                     , responseHeaders = []
-                    , responseBody = BS.empty
+                    , responseBody = "<h1>404 Not found</h1>"
                     }
 serveRequest _ _ =
     pure
         HttpResponse
             { responseCode = statusMethodNotAllowed
             , responseHeaders = []
-            , responseBody = BS.empty
+            , responseBody = "<h1>Only GET requests are allowed</h1>"
             }
+
+-- >>> canServeFiles (Ini [("^/files($|/.*$)",Map.fromList [("dirListing","True")]),("/webserver.ini",Map.fromList [("serveFiles","False")]),("^/.*\\..*$",Map.fromList [("serveFiles","False")]),("global",Map.fromList [])]) "/index.html"
+-- False
 
 canServeFiles :: Ini -> FilePath -> Bool
 canServeFiles (Ini sections) p = fromMaybe True $ do
@@ -152,8 +168,6 @@ serveFiles :: HttpRequest -> IO HttpResponse
 serveFiles HttpRequest{path = p} = do
     pathType <- classifyPath p
     indexExists <- (== RegularFile) <$> classifyPath (p ++ "index.html")
-    print indexExists
-    print pathType
     case pathType of
         RegularFile -> do
             contents <- BS.readFile p
