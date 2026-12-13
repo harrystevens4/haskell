@@ -98,6 +98,8 @@ operatorMap =
     [ (Add, "+")
     , (Sub, "-")
     , (Mult, "*")
+    , (Mult, "dot")
+    , (Mult, "times")
     , (Div, "/")
     , (Fact, "!")
     , (Sin, "sin")
